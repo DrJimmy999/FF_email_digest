@@ -1,0 +1,54 @@
+ame: Daily Email Digest
+
+on:
+  schedule:
+    # 08:00 Gulf Standard Time = 04:00 UTC (GST is UTC+4)
+    - cron: "0 4 * * *"
+
+  # Allow manual trigger from GitHub Actions UI
+  workflow_dispatch:
+
+jobs:
+  digest:
+    name: Run email digest & chase-ups
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Check out repo
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: pip install anthropic
+
+      - name: Restore chase-up store
+        uses: actions/cache@v4
+        with:
+          path: chase_store.json
+          # Cache key changes daily so old resolved items don't persist forever,
+          # but we restore from any previous run within the last 30 days.
+          key: chase-store-${{ github.run_id }}
+          restore-keys: |
+            chase-store-
+
+      - name: Run digest
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          GMAIL_MCP_TOKEN:   ${{ secrets.GMAIL_MCP_TOKEN }}
+          SLACK_MCP_TOKEN:   ${{ secrets.SLACK_MCP_TOKEN }}
+          SLACK_CHANNEL_ID:  ${{ secrets.SLACK_CHANNEL_ID }}
+          CHASE_STORE_PATH:  ./chase_store.json
+        run: python scripts/run_digest.py
+
+      - name: Upload chase-up store as artifact (backup)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: chase-store-${{ github.run_id }}
+          path: chase_store.json
+          retention-days: 30
